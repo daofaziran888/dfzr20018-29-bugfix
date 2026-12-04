@@ -27,7 +27,16 @@ _CROSS_REFS: dict[str, dict[str, str]] = {
     "trace_code": {"关联仓储批次": "warehouse", "关联检测报告": "quality_test"},
     "purchase": {"关联仓储批次": "warehouse"},
     "shipment": {"关联订单": "purchase", "关联仓储批次": "warehouse"},
-    "return_order": {"关联发运单": "shipment", "关联订单": "purchase"},
+    "return_order": {
+        "关联发运单": "shipment",
+        "关联订单": "purchase",
+        "退货归属回执": "return_receipt",
+    },
+    "return_receipt": {
+        "关联退货单": "return_order",
+        "归属发运单": "shipment",
+        "归属采购订单": "purchase",
+    },
     "annual_output": {"关联采收批次": "harvest", "关联地块": "plot"},
 }
 

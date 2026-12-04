@@ -16,7 +16,9 @@
 │   └── vite.config.ts        dev server 配置（open: false）
 ├── backend/                  FastAPI（Python） 后端
 │   ├── app/routers/resource.py  通用查询/导出/登记/动作接口
+│   ├── app/routers/returns.py   退货串账核查与归属回执对账接口
 │   ├── app/services/<key>.py    每个模块独立领域逻辑
+│   ├── app/services/return_receipt.py  退货归属回执（实物核验后签发，冻结发运→采购归属）
 │   ├── app/services/base.py     共享服务骨架
 │   └── app/store.py          内存数据仓库与示例数据
 ├── .gitignore
@@ -66,6 +68,7 @@ npm run dev
 | 采购订单 | `purchase` | 订单 | 采购商、药材品种、订购数量 |
 | 出库发运 | `shipment` | 发运单 | 发运批次、承运单位、发运日期 |
 | 退货处理 | `return_order` | 退货单 | 退货原因、退货数量、申请日期 |
+| 退货归属回执 | `return_receipt` | 退货归属回执 | 回执编号、实退箱数、归属发运单、归属采购订单 |
 | 行情监测 | `price_trend` | 行情数据 | 药材品种、市场报价、报价日期 |
 | 产量年报 | `annual_output` | 年报统计 | 统计年度、总产量公斤、平均亩产 |
 
@@ -75,3 +78,22 @@ npm run dev
 - 各模块的校验和状态流转位于对应的服务文件中。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 退货归属与串账防护
+
+退货单同时引用「关联发运单 + 关联订单」，两者必须与发运单账中实际归属订单一致，
+同一仓储批次不能替代订单关系（同车补报的两张订单只认发运单上的那一张）。
+
+- **发起退货**：先核对发运实际归属，再按原签收证明核验实物交回，通过后由
+  `return_receipt` 服务签发退货归属回执；一退货单一回执，重复发起返回同一张，不重复记退。
+- **串账拦截**：发运 A 误填采购 B 时，「发起退货」直接拒绝，退货单不会变成已确认，
+  也不会残留错挂采购号的回执。
+- **历史错账**：`GET /api/returns/mismatches` 定位全部错挂组合（含原误挂单号）；
+  `POST /api/returns/orders/{id}/correct` 只修正归属并留痕，不改动退货数量，
+  也不向任何采购订单写金额或数量。
+- **采购凭回执确认实退**：独立对账人可从 `GET /api/returns/purchase/{id}/receipts`
+  查回归属本单的有效回执，或从 `GET /api/returns/receipts?consumed=false` 查回
+  已实收待入账的箱（中断后重进仍可见）；`POST /api/returns/receipts/consume`
+  只允许向回执载明的归属订单记退，归属不符拦截，重复确认幂等。
+- **归属冻结**：回执签发后原发运补报/改单不能挪动其归属；回执不允许手工登记。
+- 前端「串账核查与回执对账」工作台（路由 `/return-reconcile`）承载上述核查、修正与对账操作。

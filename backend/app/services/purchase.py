@@ -37,3 +37,28 @@ class PurchaseService(BaseModuleService):
                 if wh and wh.get("status") != "已确认":
                     return f"仓储批次 {warehouse_id} 未确认，无法{action}"
         return None
+
+    def return_receipts(self, entry_id: int) -> dict[str, Any]:
+        """采购确认页面用退货归属回执核对实际该向本订单记退的箱。
+
+        只返回回执载明「归属采购订单」为本订单的回执；别的订单（即使同仓批）
+        的回执不会出现，从数据可见性上杜绝串账。
+        """
+        from app.services.return_receipt import STATUS_PENDING
+
+        entry = store.find(self.MODULE, entry_id)
+        if entry is None:
+            return {"error": f"订单 {entry_id} 不存在或已归档"}
+        purchase_no = str(entry.get("登记编号") or "")
+        receipts = [
+            row for row in store.rows("return_receipt")
+            if str(row.get("归属采购订单") or "") == purchase_no
+        ]
+        return {
+            "purchase": purchase_no,
+            "purchase_id": entry_id,
+            "rule": "只按退货归属回执载明的本订单归属记退；同仓批不替代订单关系",
+            "total": len(receipts),
+            "pending_count": sum(1 for r in receipts if r.get("status") == STATUS_PENDING),
+            "items": receipts,
+        }

@@ -27,6 +27,8 @@ _DEPENDENCY_CHAIN: dict[str, list[str]] = {
     "purchase": ["warehouse", "quality_test"],
     "shipment": ["purchase", "warehouse"],
     "return_order": ["shipment", "purchase", "warehouse"],
+    # 回执依赖退货单及其实际发运/采购归属，归属在签发时冻结
+    "return_receipt": ["return_order", "shipment", "purchase"],
     "annual_output": ["harvest", "plot"],
     "price_trend": [],
     "certification": [],
@@ -47,6 +49,21 @@ def validate_cascade(module: str, entry: dict[str, Any]) -> list[str]:
     return errors
 
 
+def _is_confirmed(target_module: str, target: dict[str, Any]) -> bool:
+    """判断上游记录是否处于可被下游引用的终态。
+
+    多数模块终态为「已确认」；凭证类模块（如退货归属回执）终态为「已入账」。
+    """
+    from app.services import service_for
+
+    service = service_for(target_module)
+    if service is not None:
+        confirmed = getattr(service, "CONFIRMED_STATUSES", None) or ["已确认"]
+        if target.get("status") in confirmed:
+            return True
+    return target.get("status") == "已确认"
+
+
 def _check_upstream_module(module: str, entry: dict[str, Any],
                            errors: list[str], checked: set[str]) -> None:
     """Recursively check upstream modules for confirmed status."""
@@ -57,7 +74,7 @@ def _check_upstream_module(module: str, entry: dict[str, Any],
             continue
         checked.add(target_module)
         target = store.find_by_field(target_module, "登记编号", str(ref_value))
-        if target and target.get("status") != "已确认":
+        if target and not _is_confirmed(target_module, target):
             errors.append(
                 f"上游模块 {target_module} 中 {ref_value} 状态为 {target.get('status')}，"
                 f"需先确认该记录"
